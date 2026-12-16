@@ -1,0 +1,40 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: tripsplit-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: tripsplit
+      POSTGRES_PASSWORD: tripsplit_dev_password
+      POSTGRES_DB: tripsplit
+    ports:
+      - "5432:5432"
+    volumes:
+      - tripsplit_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tripsplit -d tripsplit"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: tripsplit-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      DATABASE_URL: postgresql://tripsplit:tripsplit_dev_password@postgres:5432/tripsplit?schema=public
+      JWT_SECRET: dev-jwt-secret-change-in-production-min-32-chars
+      CLIENT_URL: http://localhost:5173
+    ports:
+      - "4000:4000"
+    command: sh -c "npx prisma migrate deploy && node dist/index.js"
+
+volumes:
+  tripsplit_pgdata:

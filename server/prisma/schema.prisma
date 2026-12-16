@@ -1,0 +1,187 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum MemberRole {
+  OWNER
+  MEMBER
+}
+
+enum TravelMode {
+  car
+  bus
+  train
+  flight
+  bike
+  walk
+}
+
+enum ExpenseCategory {
+  hotel
+  food
+  transport
+  activities
+  shopping
+  other
+}
+
+enum SplitMethod {
+  EQUAL
+  EXACT
+  TIME_BASED
+}
+
+enum SettlementStatus {
+  PENDING
+  PAID
+}
+
+model User {
+  id           String       @id @default(cuid())
+  name         String
+  email        String       @unique
+  passwordHash String
+  upiId        String?
+  createdAt    DateTime     @default(now())
+
+  ownedTrips   Trip[]       @relation("TripOwner")
+  memberships  TripMember[]
+  expenses     Expense[]    @relation("ExpenseCreator")
+}
+
+model Trip {
+  id          String       @id @default(cuid())
+  name        String
+  startDate   DateTime
+  endDate     DateTime
+  currency    String       @default("INR")
+  inviteCode  String       @unique
+  ownerId     String
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  owner       User         @relation("TripOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members     TripMember[]
+  stops       Stop[]
+  expenses    Expense[]
+  settlements Settlement[]
+
+  @@index([ownerId])
+}
+
+model TripMember {
+  id        String     @id @default(cuid())
+  tripId    String
+  userId    String
+  role      MemberRole @default(MEMBER)
+  joinDate  DateTime
+  leaveDate DateTime
+  createdAt DateTime   @default(now())
+
+  trip            Trip           @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  paidExpenses    ExpensePayer[]
+  expenseSplits   ExpenseSplit[]
+  settlementsFrom Settlement[]   @relation("SettlementFrom")
+  settlementsTo   Settlement[]   @relation("SettlementTo")
+
+  @@unique([tripId, userId])
+  @@index([tripId])
+  @@index([userId])
+}
+
+model Stop {
+  id          String     @id @default(cuid())
+  tripId      String
+  name        String
+  lat         Float
+  lng         Float
+  arrivalAt   DateTime
+  departureAt DateTime
+  travelMode  TravelMode
+  orderIndex  Int
+  createdAt   DateTime   @default(now())
+
+  trip     Trip      @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  expenses Expense[]
+
+  @@index([tripId])
+  @@index([tripId, orderIndex])
+}
+
+model Expense {
+  id          String          @id @default(cuid())
+  tripId      String
+  title       String
+  amountPaise Int
+  category    ExpenseCategory
+  date        DateTime
+  rangeStart  DateTime?
+  rangeEnd    DateTime?
+  stopId      String?
+  splitMethod SplitMethod
+  createdById String
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  trip      Trip           @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  stop      Stop?          @relation(fields: [stopId], references: [id], onDelete: SetNull)
+  createdBy User           @relation("ExpenseCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  payers    ExpensePayer[]
+  splits    ExpenseSplit[]
+
+  @@index([tripId])
+  @@index([stopId])
+  @@index([createdById])
+  @@index([tripId, date])
+}
+
+model ExpensePayer {
+  id          String @id @default(cuid())
+  expenseId   String
+  memberId    String
+  amountPaise Int
+
+  expense Expense    @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  member  TripMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([expenseId])
+  @@index([memberId])
+}
+
+model ExpenseSplit {
+  id         String @id @default(cuid())
+  expenseId  String
+  memberId   String
+  sharePaise Int
+
+  expense Expense    @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  member  TripMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+
+  @@index([expenseId])
+  @@index([memberId])
+}
+
+model Settlement {
+  id           String           @id @default(cuid())
+  tripId       String
+  fromMemberId String
+  toMemberId   String
+  amountPaise  Int
+  status       SettlementStatus @default(PENDING)
+  paidAt       DateTime?
+  createdAt    DateTime         @default(now())
+
+  trip       Trip       @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  fromMember TripMember @relation("SettlementFrom", fields: [fromMemberId], references: [id], onDelete: Cascade)
+  toMember   TripMember @relation("SettlementTo", fields: [toMemberId], references: [id], onDelete: Cascade)
+
+  @@index([tripId])
+  @@index([fromMemberId])
+  @@index([toMemberId])
+}
